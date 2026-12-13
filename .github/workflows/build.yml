@@ -22,6 +22,16 @@ jobs:
             cp -r /root/.config/godot/. ~/.config/godot/ || true
           fi
 
+      - name: Add Meta OpenXR Vendors plugin
+        run: |
+          wget -q https://github.com/GodotVR/godot_openxr_vendors/releases/download/5.2.0-stable/godotopenxrvendorsaddon.zip -O vendors.zip
+          unzip -q vendors.zip -d vendors_tmp
+          mkdir -p addons
+          find vendors_tmp -type d -name godotopenxrvendors -exec cp -r {} addons/ \;
+          ls addons/godotopenxrvendors
+          echo "--- export options found in plugin ---"
+          grep -rhoE "(meta_xr_features|xr_features)/[a-z_]+" addons/godotopenxrvendors | sort -u || true
+
       - name: Import project
         run: godot --headless --verbose --import || true
 
