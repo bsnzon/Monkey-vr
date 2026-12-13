@@ -38,7 +38,8 @@ jobs:
       - name: Export APK
         run: |
           mkdir -v -p build/android
-          godot --headless --verbose --export-debug "Android" build/android/monkey-vr.apk
+          godot --headless --verbose --export-debug "Android" build/android/monkey-vr.apk || echo "Godot crashed on shutdown after exporting (ignored)"
+          test -f build/android/monkey-vr.apk
 
       - uses: actions/upload-artifact@v4
         with:
