@@ -28,9 +28,8 @@ jobs:
           unzip -q vendors.zip -d vendors_tmp
           mkdir -p addons
           find vendors_tmp -type d -name godotopenxrvendors -exec cp -r {} addons/ \;
-          ls addons/godotopenxrvendors
-          echo "--- export options found in plugin ---"
-          grep -rhoE "(meta_xr_features|xr_features)/[a-z_]+" addons/godotopenxrvendors | sort -u || true
+          echo "--- option names in plugin ---"
+          grep -rahoE "[a-z_]*xr_features/[a-zA-Z_]+" addons/godotopenxrvendors | sort -u || true
 
       - name: Import project
         run: godot --headless --verbose --import || true
@@ -40,6 +39,12 @@ jobs:
           mkdir -v -p build/android
           godot --headless --verbose --export-debug "Android" build/android/monkey-vr.apk || echo "Godot crashed on shutdown after exporting (ignored)"
           test -f build/android/monkey-vr.apk
+
+      - name: Check Quest tags in APK
+        run: |
+          AAPT=$(ls /usr/lib/android-sdk/build-tools/*/aapt2 | head -1)
+          echo "--- manifest check ---"
+          $AAPT dump xmltree --file AndroidManifest.xml build/android/monkey-vr.apk | grep -iE "oculus|headtracking|category|supportedDevices|openxr" || echo "no VR tags found"
 
       - uses: actions/upload-artifact@v4
         with:
