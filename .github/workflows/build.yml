@@ -12,10 +12,14 @@ jobs:
 
       - name: Setup Godot
         run: |
-          mkdir -v -p ~/.local/share/godot/export_templates/
-          mkdir -v -p ~/.config/godot
-          mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
-          cp -r /root/.config/godot/. ~/.config/godot/ || true
+          mkdir -p ~/.local/share/godot/export_templates
+          mkdir -p ~/.config/godot
+          if [ "$HOME" != "/root" ]; then
+            cp -r /root/.local/share/godot/export_templates/. ~/.local/share/godot/export_templates/
+            cp -r /root/.config/godot/. ~/.config/godot/ || true
+          fi
+          echo "Godot version: $GODOT_VERSION"
+          ls ~/.local/share/godot/export_templates/
 
       - name: Import project
         run: godot --headless --verbose --import || true
