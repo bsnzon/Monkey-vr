@@ -2,6 +2,9 @@ name: Build Quest APK
 on:
   workflow_dispatch: {}
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -18,8 +21,6 @@ jobs:
             cp -r /root/.local/share/godot/export_templates/. ~/.local/share/godot/export_templates/
             cp -r /root/.config/godot/. ~/.config/godot/ || true
           fi
-          echo "Godot version: $GODOT_VERSION"
-          ls ~/.local/share/godot/export_templates/
 
       - name: Import project
         run: godot --headless --verbose --import || true
@@ -33,3 +34,10 @@ jobs:
         with:
           name: Monkey-VR-APK
           path: build/android
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Monkey VR build ${{ github.run_number }}
+          files: build/android/monkey-vr.apk
