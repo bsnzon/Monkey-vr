@@ -2,32 +2,36 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Monkey Playground VR</title>
+<title>Monkey Villas VR</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  body { margin: 0; overflow: hidden; background: #73bf8c; font-family: sans-serif; }
-  #hint { position: fixed; top: 12px; left: 12px; right: 12px; color: #123; font-size: 16px; }
+  body { margin: 0; overflow: hidden; background: #2a1b63; font-family: sans-serif; }
+  #hint { position: fixed; top: 12px; left: 12px; right: 12px; color: #fff; font-size: 16px; }
 </style>
 <script type="importmap">
 {
   "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-    "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
   }
 }
 </script>
 </head>
 <body>
-<div id="hint">Monkey Playground VR - open this page in the Meta Quest Browser and tap ENTER VR.</div>
+<div id="hint">Monkey Villas VR - open in the Meta Quest Browser and tap ENTER VR.</div>
 <script type="module">
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import * as CANNON from 'cannon-es';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const ROOM = 12, WALL_H = 4, MAX_PROPS = 40;
-const MOVE_SPEED = 2.5, SNAP = THREE.MathUtils.degToRad(30);
+// ---------- tuning ----------
+const PUSH = 1.6;        // how strongly hand pushes move you
+const GRAVITY = 9.8;
+const MAX_SPEED = 10;
+const AIR_DRAG = 0.15;
+const SPAWN = new THREE.Vector3(0, 0, 12);
 
+// ---------- renderer / camera ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -36,271 +40,461 @@ document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x73bf8c);
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 100);
+scene.fog = new THREE.Fog(0xb8709a, 45, 120);
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 300);
 camera.position.set(0, 1.6, 0);
 const dolly = new THREE.Group();
-dolly.position.set(0, 0, 2);
+dolly.position.copy(SPAWN);
 dolly.add(camera);
 scene.add(dolly);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x446644, 1.2));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-sun.position.set(3, 6, 2);
+scene.add(new THREE.HemisphereLight(0xffc9a0, 0x4a3a66, 1.1));
+const sun = new THREE.DirectionalLight(0xffa060, 1.1);
+sun.position.set(-20, 18, 10);
 scene.add(sun);
 
-// ---------- physics world ----------
-const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.8, 0) });
-
-function addStatic(x, y, z, w, h, d, color) {
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({ color })
-  );
-  mesh.position.set(x, y, z);
-  scene.add(mesh);
-  const body = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)) });
-  body.position.set(x, y, z);
-  world.addBody(body);
-}
-
-const half = ROOM / 2;
-addStatic(0, -0.25, 0, ROOM, 0.5, ROOM, 0x4d8040);                 // floor
-addStatic(0, WALL_H + 0.25, 0, ROOM, 0.5, ROOM, 0x336633);         // ceiling
-addStatic(0, WALL_H / 2, -half - 0.25, ROOM, WALL_H, 0.5, 0x40732e);
-addStatic(0, WALL_H / 2, half + 0.25, ROOM, WALL_H, 0.5, 0x40732e);
-addStatic(-half - 0.25, WALL_H / 2, 0, 0.5, WALL_H, ROOM, 0x477a38);
-addStatic(half + 0.25, WALL_H / 2, 0, 0.5, WALL_H, ROOM, 0x477a38);
-addStatic(-3, 0.4, -3, 2, 0.8, 2, 0x734d26);                       // platforms
-addStatic(3, 0.7, -2, 2, 1.4, 2, 0x805529);
-
-// ---------- cute monkey statue (decoration) ----------
+// ---------- sky ----------
 {
-  const brown = new THREE.MeshStandardMaterial({ color: 0x5c3a1e });
-  const tan = new THREE.MeshStandardMaterial({ color: 0xd9b48a });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x111111 });
-  const monkey = new THREE.Group();
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.35, 24, 16), brown);
-  head.position.y = 1.7;
-  monkey.add(head);
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), tan);
-    ear.position.set(0.38 * s, 1.75, 0);
-    monkey.add(ear);
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), dark);
-    eye.position.set(0.12 * s, 1.78, 0.31);
-    monkey.add(eye);
-  }
-  const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), tan);
-  muzzle.position.set(0, 1.63, 0.27);
-  monkey.add(muzzle);
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), brown);
-  body.position.y = 1.0;
-  monkey.add(body);
-  monkey.position.set(0, 0, -half + 1.2);
-  scene.add(monkey);
+  const c = document.createElement('canvas');
+  c.width = 4; c.height = 256;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, '#2a1b63');
+  gr.addColorStop(0.45, '#a8478f');
+  gr.addColorStop(0.5, '#ff9a5c');
+  gr.addColorStop(1, '#6b3a5a');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  scene.add(new THREE.Mesh(
+    new THREE.SphereGeometry(150, 24, 16),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false })
+  ));
 }
 
-// ---------- instructions board ----------
+// ---------- world building helpers ----------
+const C = {
+  stone: 0x8c8795, plaza: 0x9b95a3, rock: 0x6b5566, rock2: 0x7d6577,
+  wall: 0xe6c9a3, wall2: 0xd9b48a, roof: 0xb4472f, wood: 0x8a5a2e, wood2: 0x5c3a1e,
+  sand: 0xe8c48a, sea: 0x2f8fd0, leaf: 0x2f8f46, trunk: 0x6b4a2a, white: 0xf2e8dc,
+  red: 0xc0392b, glow: 0xffd27a, rug: 0x8a2d2d, sofa: 0x4f6b3c
+};
+const colliders = [];
+const litGeos = [], glowGeos = [];
+let seed = 12345;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+function pushGeo(geo, color, glow = false) {
+  const col = new THREE.Color(color);
+  const n = geo.attributes.position.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  (glow ? glowGeos : litGeos).push(geo);
+}
+function addBox(x, y, z, w, h, d, color, collide = true, glow = false) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.translate(x, y, z);
+  pushGeo(g, color, glow);
+  if (collide) colliders.push({
+    min: new THREE.Vector3(x - w / 2, y - h / 2, z - d / 2),
+    max: new THREE.Vector3(x + w / 2, y + h / 2, z + d / 2)
+  });
+}
+function addCyl(x, y, z, rTop, rBot, h, color, seg = 14, glow = false) {
+  const g = new THREE.CylinderGeometry(rTop, rBot, h, seg);
+  g.translate(x, y, z);
+  pushGeo(g, color, glow);
+}
+function addBulb(x, y, z, r = 0.06) {
+  const g = new THREE.SphereGeometry(r, 6, 4);
+  g.translate(x, y, z);
+  pushGeo(g, C.glow, true);
+}
+function lightString(a, b, sag, n = 10) {
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    addBulb(
+      a.x + (b.x - a.x) * t,
+      a.y + (b.y - a.y) * t - Math.sin(Math.PI * t) * sag,
+      a.z + (b.z - a.z) * t
+    );
+  }
+}
+function stairs(x0, z0, axis, sign, n, stepH, stepD, width, color) {
+  for (let i = 0; i < n; i++) {
+    const h = (i + 1) * stepH;
+    const off = sign * (i + 0.5) * stepD;
+    if (axis === 'x') addBox(x0 + off, h / 2, z0, stepD, h, width, color);
+    else addBox(x0, h / 2, z0 + off, width, h, stepD, color);
+  }
+}
+
+// ---------- ground, cliffs ----------
+addBox(0, -0.5, 0, 72, 1, 72, C.stone);                       // ground (top = 0)
+addCyl(0, 0.02, 0, 9.5, 9.5, 0.04, C.plaza, 40);              // plaza
+addCyl(0, 0.03, 0, 6.5, 6.5, 0.04, 0xa8a2b0, 40);
+addBox(-22, 0.02, 24, 22, 0.04, 16, C.sand, false);           // beach
+addBox(-22, 0.03, 31, 22, 0.04, 3.5, C.sea, false);           // sea edge
+
+addBox(0, 7, -34, 72, 14, 4, C.rock);
+addBox(0, 7, 34, 72, 14, 4, C.rock2);
+addBox(-34, 7, 0, 4, 14, 72, C.rock2);
+addBox(34, 7, 0, 4, 14, 72, C.rock);
+
+for (let i = 0; i < 30; i++) {
+  const side = Math.floor(rnd() * 4);
+  const along = (rnd() - 0.5) * 60;
+  const w = 2 + rnd() * 3, h = 1.5 + rnd() * 8, d = 2 + rnd() * 2.5;
+  let x, z;
+  if (side === 0) { x = along; z = -32 + d / 2; }
+  else if (side === 1) { x = along; z = 32 - d / 2; }
+  else if (side === 2) { x = -32 + d / 2; z = along; }
+  else { x = 32 - d / 2; z = along; }
+  if (side === 2 && z > -28 && z < 14) continue;     // keep west walkway clear
+  if (side === 3 && z > -16 && z < 0) continue;      // waterfall
+  if (side === 1 && x < -10) continue;               // beach
+  const ww = (side < 2) ? w : d, dd = (side < 2) ? d : w;
+  addBox(x, h / 2, z, ww, h, dd, rnd() > 0.5 ? C.rock : C.rock2);
+}
+
+// ---------- fountain ----------
+addCyl(0, 0.3, 0, 2.2, 2.2, 0.6, C.white, 24);
+addBox(0, 0.3, 0, 4.0, 0.6, 4.0, C.white, true, false);
+litGeos.pop(); // collider only (cylinder drawn above)
+addCyl(0, 1.2, 0, 0.4, 0.5, 2.2, C.white, 12);
+colliders.push({ min: new THREE.Vector3(-0.4, 0, -0.4), max: new THREE.Vector3(0.4, 2.2, 0.4) });
+addCyl(0, 2.1, 0, 1.0, 0.7, 0.2, C.white, 16);
+colliders.push({ min: new THREE.Vector3(-1, 2.0, -1), max: new THREE.Vector3(1, 2.2, 1) });
+
+// ---------- villas ----------
+function villa(cx, cz, r) {
+  const W = 8, D = 7, T = 0.4, H = 3.0, DOOR = 2.2;
+  const L = (lx, lz, w, d, y, h, color, collide = true, glow = false) => {
+    let wx, wz, ww = w, dd = d;
+    if (r === 0) { wx = lx; wz = lz; }
+    else if (r === 1) { wx = -lz; wz = lx; ww = d; dd = w; }
+    else if (r === 2) { wx = -lx; wz = -lz; }
+    else { wx = lz; wz = -lx; ww = d; dd = w; }
+    addBox(cx + wx, y, cz + wz, ww, h, dd, color, collide, glow);
+  };
+  L(0, -D / 2 + T / 2, W, T, H / 2, H, C.wall);                        // back
+  L(-W / 2 + T / 2, 0, T, D, H / 2, H, C.wall2);                       // left
+  L(W / 2 - T / 2, 0, T, D, H / 2, H, C.wall2);                        // right
+  const seg = (W - DOOR) / 2;
+  L(-(DOOR / 2 + seg / 2), D / 2 - T / 2, seg, T, H / 2, H, C.wall);   // front left
+  L((DOOR / 2 + seg / 2), D / 2 - T / 2, seg, T, H / 2, H, C.wall);    // front right
+  L(0, D / 2 - T / 2, DOOR, T, (2.5 + H) / 2, H - 2.5, C.wall);        // lintel
+  L(0, 0, W + 1.2, D + 1.2, H + 0.2, 0.4, C.roof);                     // roof (top = 3.4)
+  L(0, 0, W + 1.6, D + 1.6, H + 0.02, 0.06, C.white, false);           // trim
+  L(0, D / 2 + 1.4, 4.2, 2.4, 2.8, 0.15, C.wood);                      // porch roof
+  L(-1.9, D / 2 + 2.3, 0.2, 0.2, 1.4, 2.8, C.wood2);
+  L(1.9, D / 2 + 2.3, 0.2, 0.2, 1.4, 2.8, C.wood2);
+  L(W / 2 + 0.02, 0, 0.05, 1.2, 1.7, 1.0, C.glow, false, true);        // windows
+  L(-W / 2 - 0.02, 0, 0.05, 1.2, 1.7, 1.0, C.glow, false, true);
+  L(-2.8, D / 2 + 0.02, 1.0, 0.05, 1.7, 1.0, C.glow, false, true);
+  L(2.8, D / 2 + 0.02, 1.0, 0.05, 1.7, 1.0, C.glow, false, true);
+  L(0, -0.5, 4.0, 3.0, 0.03, 0.04, C.rug, false);                      // rug
+  L(-2.6, -2.4, 1.8, 0.8, 0.4, 0.8, C.sofa);                           // sofa
+  L(2.4, -1.5, 1.0, 1.0, 0.4, 0.8, C.wood2);                           // table
+}
+villa(0, -17, 0);    // N
+villa(0, 17, 2);     // S
+villa(17, 0, 1);     // E
+villa(-17, 0, 3);    // W
+villa(14, -14, 1);   // NE
+villa(-14, -14, 3);  // NW
+villa(14, 14, 1);    // SE
+villa(-14, 14, 3);   // SW
+
+// roof stairs
+stairs(-10.6, -17, 'x', 1, 10, 0.34, 0.6, 2.0, C.wood);    // N villa
+stairs(10.6, 17, 'x', -1, 10, 0.34, 0.6, 2.0, C.wood);     // S villa
+stairs(17, -10.6, 'z', 1, 10, 0.34, 0.6, 2.0, C.wood);     // E villa
+stairs(-17, 10.6, 'z', -1, 10, 0.34, 0.6, 2.0, C.wood);    // W villa
+
+// rooftop bridges
+function roofBridge(x1, x2, z) {
+  addBox((x1 + x2) / 2, 3.3, z, Math.abs(x2 - x1) + 0.2, 0.2, 1.6, C.wood);
+  for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x += 1.1) {
+    addBox(x, 3.9, z - 0.75, 0.08, 1.0, 0.08, C.wood2, false);
+    addBox(x, 3.9, z + 0.75, 0.08, 1.0, 0.08, C.wood2, false);
+  }
+}
+roofBridge(4.6, 9.9, -15.5);
+roofBridge(-9.9, -4.6, -15.5);
+roofBridge(4.6, 9.9, 15.5);
+roofBridge(-9.9, -4.6, 15.5);
+
+// ---------- lantern ring around the plaza ----------
+const ringTops = [];
+for (let k = 0; k < 8; k++) {
+  const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+  const x = Math.cos(a) * 8, z = Math.sin(a) * 8;
+  addBox(x, 1.6, z, 0.16, 3.2, 0.16, C.wood2);
+  addBulb(x, 3.35, z, 0.22);
+  ringTops.push(new THREE.Vector3(x, 3.2, z));
+}
+for (let k = 0; k < 8; k++) lightString(ringTops[k], ringTops[(k + 1) % 8], 0.6, 10);
+
+// ---------- crates & barrels ----------
+[[6, 6], [-7, 5.5], [7.2, 6.1], [-6.6, 6.8]].forEach(([x, z], i) => {
+  addBox(x, 0.5, z, 1, 1, 1, C.wood);
+  if (i % 2 === 0) addBox(x, 1.4, z, 0.8, 0.8, 0.8, C.wood2);
+});
+[[-8, -6], [8.5, -5], [5, -9], [-4.5, 9]].forEach(([x, z]) => {
+  addCyl(x, 0.5, z, 0.4, 0.42, 1.0, C.wood2, 10);
+  colliders.push({ min: new THREE.Vector3(x - 0.4, 0, z - 0.4), max: new THREE.Vector3(x + 0.4, 1, z + 0.4) });
+});
+
+// ---------- palm trees ----------
+const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _qy = new THREE.Quaternion();
+const _qz = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
+const _dx = new THREE.Vector3();
+function palm(x, z, h) {
+  addCyl(x, h / 2, z, 0.16, 0.26, h, C.trunk, 8);
+  colliders.push({ min: new THREE.Vector3(x - 0.25, 0, z - 0.25), max: new THREE.Vector3(x + 0.25, h, z + 0.25) });
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + x;
+    const g = new THREE.BoxGeometry(2.0, 0.06, 0.45);
+    _qy.setFromAxisAngle(Y, a);
+    _qz.setFromAxisAngle(Z, -0.5);
+    _q.copy(_qy).multiply(_qz);
+    _dx.set(Math.cos(a), 0, -Math.sin(a));
+    _p.set(x, h, z).addScaledVector(_dx, 0.85);
+    _p.y -= 0.25;
+    g.applyMatrix4(_m.compose(_p, _q, _s));
+    pushGeo(g, C.leaf);
+  }
+}
+for (let k = 0; k < 8; k++) {
+  const a = (k / 8) * Math.PI * 2 + Math.PI / 8 + 0.3;
+  palm(Math.cos(a) * 11.2, Math.sin(a) * 11.2, 5 + rnd() * 2);
+}
+[[-18, 20], [-27, 24], [-12, 22], [-23, 29], [22, -14], [24, -2], [29, -15],
+ [-26, -8], [26, 10], [10, 24], [-9, -27], [24, -24], [-24, -24], [8, -26],
+ [-28, 14], [27, 22]].forEach(([x, z]) => palm(x, z, 5 + rnd() * 2.5));
+
+// ---------- waterfall, pool, bridge ----------
+stairs(27.5, 0.4, 'z', -1, 5, 0.28, 0.44, 2.4, C.wood);
+addBox(27.5, 1.3, -8.2, 2.4, 0.2, 12.8, C.wood);
+for (let z = -14; z <= -2; z += 2) {
+  addBox(26.4, 1.95, z, 0.1, 1.1, 0.1, C.wood2, false);
+  addBox(28.6, 1.95, z, 0.1, 1.1, 0.1, C.wood2, false);
+}
+addBox(26.4, 2.4, -8.2, 0.06, 0.06, 12.8, C.wood2, false);
+addBox(28.6, 2.4, -8.2, 0.06, 0.06, 12.8, C.wood2, false);
+
+const poolMat = new THREE.MeshBasicMaterial({ color: 0x2aa7ff, transparent: true, opacity: 0.8 });
+const pool = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 0.02, 30), poolMat);
+pool.position.set(27, 0.05, -8);
+scene.add(pool);
+const fw = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.02, 20), poolMat);
+fw.position.set(0, 0.62, 0);
+scene.add(fw);
+
+const wfCanvas = document.createElement('canvas');
+wfCanvas.width = 64; wfCanvas.height = 256;
+{
+  const g = wfCanvas.getContext('2d');
+  g.fillStyle = '#2aa0ff'; g.fillRect(0, 0, 64, 256);
+  for (let i = 0; i < 60; i++) {
+    g.fillStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.5})`;
+    g.fillRect(Math.random() * 64, Math.random() * 256, 2 + Math.random() * 3, 30 + Math.random() * 80);
+  }
+}
+const wfTex = new THREE.CanvasTexture(wfCanvas);
+wfTex.wrapS = wfTex.wrapT = THREE.RepeatWrapping;
+wfTex.repeat.set(1, 2);
+const waterfall = new THREE.Mesh(
+  new THREE.PlaneGeometry(5, 13),
+  new THREE.MeshBasicMaterial({ map: wfTex, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+);
+waterfall.position.set(31.85, 6.5, -8);
+waterfall.rotation.y = -Math.PI / 2;
+scene.add(waterfall);
+
+// ---------- west cliff walkway ----------
+stairs(-30.4, 12, 'z', -1, 10, 0.35, 0.6, 2.2, C.wood);
+addBox(-30.4, 3.4, -10, 2.2, 0.2, 32, C.wood);
+addBox(-29.3, 4.3, -10, 0.06, 0.06, 32, C.wood2, false);
+const lanternPts = [];
+for (let z = 4; z >= -24; z -= 4) {
+  addBox(-29.3, 4.1, z, 0.12, 1.2, 0.12, C.wood2, false);
+  addBulb(-29.3, 4.8, z, 0.18);
+  lanternPts.push(new THREE.Vector3(-29.3, 4.7, z));
+}
+for (let i = 0; i < lanternPts.length - 1; i++) lightString(lanternPts[i], lanternPts[i + 1], 0.35, 8);
+
+// ---------- beach ----------
+[[-3, -2.5], [3, -2.5], [-3, 2.5], [3, 2.5]].forEach(([dx, dz]) => addBox(-20 + dx, 1.5, 24 + dz, 0.3, 3, 0.3, C.wood2));
+addBox(-20, 3.15, 24, 7.4, 0.3, 5.6, C.wood);
+addBox(-20, 0.55, 26.4, 5, 1.1, 0.8, C.wood);                    // bar counter
+[[-26, 21], [-14, 27], [-25, 27]].forEach(([x, z], i) => {
+  addCyl(x, 1.2, z, 0.04, 0.04, 2.4, C.white, 6);
+  addCyl(x, 2.55, z, 0.05, 1.4, 0.45, i % 2 ? C.red : C.white, 10);
+});
+addBox(-17, 0.25, 21, 2.2, 0.5, 0.7, C.wood);
+addBox(-23, 0.25, 22.5, 2.2, 0.5, 0.7, C.wood);
+
+// ---------- instruction sign near spawn ----------
 {
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = '#2b4d22'; g.fillRect(0, 0, 1024, 512);
-  g.fillStyle = '#ffe066'; g.font = 'bold 72px sans-serif'; g.textAlign = 'center';
-  g.fillText('MONKEY PLAYGROUND', 512, 100);
-  g.fillStyle = '#ffffff'; g.font = '44px sans-serif';
-  g.fillText('Grip or trigger: grab / throw', 512, 220);
-  g.fillText('Left stick: walk   Right stick: turn', 512, 290);
-  g.fillText('A button: spawn a banana', 512, 360);
-  const board = new THREE.Mesh(
-    new THREE.PlaneGeometry(3, 1.5),
+  g.fillStyle = '#5c3a1e'; g.fillRect(0, 0, 1024, 512);
+  g.fillStyle = '#ffe066'; g.font = 'bold 76px sans-serif'; g.textAlign = 'center';
+  g.fillText('MONKEY VILLAS', 512, 110);
+  g.fillStyle = '#ffffff'; g.font = '46px sans-serif';
+  g.fillText('Push off the ground and walls', 512, 230);
+  g.fillText('with your hands to move!', 512, 295);
+  g.fillText('A button = respawn', 512, 400);
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 1.1),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) })
   );
-  board.position.set(2.6, 2.2, -half + 0.01);
-  scene.add(board);
+  sign.position.set(2.4, 1.9, 8.9);
+  scene.add(sign);
+  addBox(2.4, 0.95, 8.8, 0.12, 1.9, 0.12, C.wood2);
 }
 
-// ---------- props ----------
-const props = [];
-
-function addProp(kind, x, y, z) {
-  let geo, shape, color, mass;
-  if (kind === 'crate') {
-    geo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
-    shape = new CANNON.Box(new CANNON.Vec3(0.15, 0.15, 0.15));
-    color = 0xb3803f; mass = 1;
-  } else if (kind === 'ball') {
-    geo = new THREE.SphereGeometry(0.12, 24, 16);
-    shape = new CANNON.Sphere(0.12);
-    color = 0xd94040; mass = 0.5;
-  } else {
-    geo = new THREE.CapsuleGeometry(0.03, 0.14, 4, 12);
-    shape = new CANNON.Box(new CANNON.Vec3(0.03, 0.1, 0.03));
-    color = 0xfad926; mass = 0.4;
-  }
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color }));
-  scene.add(mesh);
-  const body = new CANNON.Body({ mass, shape });
-  body.position.set(x, y, z);
-  body.linearDamping = 0.05;
-  body.angularDamping = 0.2;
-  world.addBody(body);
-  const p = { mesh, body, mass, held: null };
-  props.push(p);
-  if (props.length > MAX_PROPS) {
-    const i = props.findIndex(q => !q.held);
-    if (i >= 0) {
-      const old = props.splice(i, 1)[0];
-      scene.remove(old.mesh);
-      world.removeBody(old.body);
-    }
-  }
-  return p;
+// ---------- merge static world into 2 draw calls ----------
+{
+  const litMesh = new THREE.Mesh(mergeGeometries(litGeos, false), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const glowMesh = new THREE.Mesh(mergeGeometries(glowGeos, false), new THREE.MeshBasicMaterial({ vertexColors: true }));
+  scene.add(litMesh, glowMesh);
 }
-
-for (let i = 0; i < 6; i++) addProp('crate', (Math.random() - 0.5) * 5, 0.5 + i * 0.35, (Math.random() - 0.5) * 2);
-for (let i = 0; i < 4; i++) addProp('ball', (Math.random() - 0.5) * 4, 1 + i * 0.3, Math.random());
-for (let i = 0; i < 5; i++) addProp('banana', (Math.random() - 0.5) * 4, 1 + i * 0.2, (Math.random() - 0.5) * 2);
 
 // ---------- hands ----------
 const controllers = [];
-const tmpPos = new THREE.Vector3();
-const tmpQuat = new THREE.Quaternion();
-const tmpScale = new THREE.Vector3();
-const tmpMat = new THREE.Matrix4();
-
-function grab(c) {
-  if (c.userData.held) return;
-  c.updateMatrixWorld(true);
-  c.getWorldPosition(tmpPos);
-  let best = null, bd = 0.22;
-  for (const p of props) {
-    const d = p.mesh.position.distanceTo(tmpPos);
-    if (d < bd) { bd = d; best = p; }
-  }
-  if (!best) return;
-  if (best.held) best.held.userData.held = null;
-  best.held = c;
-  c.userData.held = best;
-  best.body.type = CANNON.Body.KINEMATIC;
-  best.body.mass = 0;
-  best.body.updateMassProperties();
-  best.mesh.updateMatrixWorld(true);
-  c.userData.offset.copy(c.matrixWorld).invert().multiply(best.mesh.matrixWorld);
-}
-
-function release(c) {
-  const p = c.userData.held;
-  if (!p) return;
-  p.held = null;
-  c.userData.held = null;
-  p.body.type = CANNON.Body.DYNAMIC;
-  p.body.mass = p.mass;
-  p.body.updateMassProperties();
-  p.body.velocity.set(c.userData.vel.x, c.userData.vel.y, c.userData.vel.z);
-  p.body.angularVelocity.set(0, 0, 0);
-  p.body.wakeUp();
-}
-
 for (let i = 0; i < 2; i++) {
   const c = renderer.xr.getController(i);
-  c.userData = { held: null, last: new THREE.Vector3(), vel: new THREE.Vector3(), offset: new THREE.Matrix4() };
+  c.userData = { active: false, prev: new THREE.Vector3(), hasPrev: false };
   c.add(new THREE.Mesh(
-    new THREE.SphereGeometry(0.05, 20, 14),
-    new THREE.MeshStandardMaterial({ color: 0x59331a })
+    new THREE.SphereGeometry(0.07, 16, 12),
+    new THREE.MeshLambertMaterial({ color: 0x59331a })
   ));
-  c.addEventListener('squeezestart', () => grab(c));
-  c.addEventListener('squeezeend', () => release(c));
-  c.addEventListener('selectstart', () => grab(c));
-  c.addEventListener('selectend', () => release(c));
+  c.addEventListener('connected', () => { c.userData.active = true; c.userData.hasPrev = false; });
+  c.addEventListener('disconnected', () => { c.userData.active = false; });
   dolly.add(c);
   controllers.push(c);
 }
 
-// ---------- main loop ----------
-const clock = new THREE.Clock();
-const dir = new THREE.Vector3();
-const side = new THREE.Vector3();
-const up = new THREE.Vector3(0, 1, 0);
-let snapReady = true;
+// ---------- hand locomotion ----------
+const vel = new THREE.Vector3();
+const head = new THREE.Vector3();
+const wp = new THREE.Vector3();
+const tmp = new THREE.Vector3();
+const push = new THREE.Vector3();
+const HAND_R = 0.09;
 let aWasDown = false;
 
-function handleInput(dt) {
+function touching(p) {
+  for (const b of colliders) {
+    if (p.x > b.min.x - HAND_R && p.x < b.max.x + HAND_R &&
+        p.y > b.min.y - HAND_R && p.y < b.max.y + HAND_R &&
+        p.z > b.min.z - HAND_R && p.z < b.max.z + HAND_R) return true;
+  }
+  return false;
+}
+
+function resolveBody() {
+  let grounded = false;
+  const R = 0.22;
+  for (let it = 0; it < 3; it++) {
+    dolly.updateMatrixWorld(true);
+    head.copy(camera.position);
+    dolly.localToWorld(head);
+    const x1 = head.x - R, x2 = head.x + R, z1 = head.z - R, z2 = head.z + R;
+    const y1 = dolly.position.y - 0.02, y2 = head.y + 0.1;
+    let moved = false;
+    for (const b of colliders) {
+      if (x2 <= b.min.x || x1 >= b.max.x || z2 <= b.min.z || z1 >= b.max.z || y2 <= b.min.y || y1 >= b.max.y) continue;
+      const pxp = b.max.x - x1, pxn = x2 - b.min.x, pzp = b.max.z - z1, pzn = z2 - b.min.z;
+      const penX = Math.min(pxp, pxn), penZ = Math.min(pzp, pzn);
+      const up = b.max.y - y1, down = y2 - b.min.y;
+      if (up < 0.4 || (up <= penX && up <= penZ && up <= down)) {
+        dolly.position.y += up; if (vel.y < 0) vel.y = 0; grounded = true;
+      } else if (down <= penX && down <= penZ) {
+        dolly.position.y -= down; if (vel.y > 0) vel.y = 0;
+      } else if (penX < penZ) {
+        dolly.position.x += (pxp < pxn) ? pxp : -pxn; vel.x = 0;
+      } else {
+        dolly.position.z += (pzp < pzn) ? pzp : -pzn; vel.z = 0;
+      }
+      moved = true;
+      break;
+    }
+    if (!moved) break;
+  }
+  return grounded;
+}
+
+function respawn() {
+  dolly.position.copy(SPAWN);
+  dolly.rotation.set(0, 0, 0);
+  vel.set(0, 0, 0);
+}
+
+function stepPlayer(dt) {
   const session = renderer.xr.getSession();
   if (!session) return;
+
   for (const src of session.inputSources) {
     const gp = src.gamepad;
-    if (!gp) continue;
-    if (src.handedness === 'left') {
-      const x = gp.axes[2] || 0, y = gp.axes[3] || 0;
-      if (Math.hypot(x, y) > 0.15) {
-        renderer.xr.getCamera().getWorldDirection(dir);
-        dir.y = 0; dir.normalize();
-        side.crossVectors(dir, up).normalize();
-        dolly.position.addScaledVector(dir, -y * MOVE_SPEED * dt);
-        dolly.position.addScaledVector(side, x * MOVE_SPEED * dt);
-        const lim = ROOM / 2 - 0.4;
-        dolly.position.x = Math.max(-lim, Math.min(lim, dolly.position.x));
-        dolly.position.z = Math.max(-lim, Math.min(lim, dolly.position.z));
-      }
-    } else if (src.handedness === 'right') {
-      const x = gp.axes[2] || 0;
-      if (Math.abs(x) > 0.7 && snapReady) {
-        dolly.rotation.y -= Math.sign(x) * SNAP;
-        snapReady = false;
-      } else if (Math.abs(x) < 0.3) {
-        snapReady = true;
-      }
-      const aDown = !!(gp.buttons[4] && gp.buttons[4].pressed);
-      if (aDown && !aWasDown) {
-        const c = controllers[1];
-        c.updateMatrixWorld(true);
-        c.getWorldPosition(tmpPos);
-        dir.set(0, 0, -1).applyQuaternion(c.getWorldQuaternion(tmpQuat));
-        tmpPos.addScaledVector(dir, 0.25);
-        addProp('banana', tmpPos.x, tmpPos.y, tmpPos.z);
-      }
-      aWasDown = aDown;
+    if (src.handedness === 'right' && gp && gp.buttons[4]) {
+      const down = gp.buttons[4].pressed;
+      if (down && !aWasDown) respawn();
+      aWasDown = down;
     }
   }
-}
 
-function render() {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  handleInput(dt);
-
+  dolly.updateMatrixWorld(true);
+  push.set(0, 0, 0);
+  let contacts = 0;
   for (const c of controllers) {
-    c.updateMatrixWorld(true);
-    c.getWorldPosition(tmpPos);
-    const v = tmpPos.clone().sub(c.userData.last).divideScalar(Math.max(dt, 0.0001));
-    c.userData.vel.lerp(v, 0.5);
-    c.userData.last.copy(tmpPos);
-    const p = c.userData.held;
-    if (p) {
-      tmpMat.copy(c.matrixWorld).multiply(c.userData.offset);
-      tmpMat.decompose(tmpPos, tmpQuat, tmpScale);
-      p.body.position.set(tmpPos.x, tmpPos.y, tmpPos.z);
-      p.body.quaternion.set(tmpQuat.x, tmpQuat.y, tmpQuat.z, tmpQuat.w);
-      p.body.velocity.set(0, 0, 0);
+    const u = c.userData;
+    if (!u.active) { u.hasPrev = false; continue; }
+    c.getWorldPosition(wp);
+    if (u.hasPrev && touching(wp)) {
+      tmp.copy(c.position).sub(u.prev).applyQuaternion(dolly.quaternion).multiplyScalar(-PUSH);
+      if (tmp.length() < 1.0) { push.add(tmp); contacts++; }
     }
+    u.prev.copy(c.position);
+    u.hasPrev = true;
   }
 
-  world.step(1 / 60, dt, 3);
+  if (contacts > 0) {
+    dolly.position.add(push);
+    tmp.copy(push).divideScalar(Math.max(dt, 0.001));
+    vel.lerp(tmp, 0.5);
+  } else {
+    vel.y -= GRAVITY * dt;
+    vel.multiplyScalar(Math.max(0, 1 - AIR_DRAG * dt));
+    dolly.position.addScaledVector(vel, dt);
+  }
+  if (vel.length() > MAX_SPEED) vel.setLength(MAX_SPEED);
 
-  for (const p of props) {
-    if (p.body.position.y < -5 && !p.held) {
-      p.body.position.set(0, 2, 0);
-      p.body.velocity.set(0, 0, 0);
-    }
-    p.mesh.position.copy(p.body.position);
-    p.mesh.quaternion.copy(p.body.quaternion);
+  const grounded = resolveBody();
+  if (grounded && contacts === 0) {
+    const f = Math.exp(-6 * dt);
+    vel.x *= f; vel.z *= f;
   }
 
-  renderer.render(scene, camera);
+  dolly.position.x = Math.max(-31, Math.min(31, dolly.position.x));
+  dolly.position.z = Math.max(-31, Math.min(31, dolly.position.z));
+  if (dolly.position.y < -15 || !isFinite(dolly.position.y)) respawn();
 }
 
-renderer.setAnimationLoop(render);
+// ---------- loop ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.033);
+  stepPlayer(dt);
+  wfTex.offset.y -= dt * 0.9;
+  renderer.render(scene, camera);
+});
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
